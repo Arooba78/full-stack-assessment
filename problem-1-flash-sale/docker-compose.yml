@@ -1,0 +1,31 @@
+name: flash-sale-v2
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: flash_sale
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d flash_sale"]
+      interval: 2s
+      retries: 15
+
+  server:
+    build: ./server
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/flash_sale
+      PORT: 3001
+    ports:
+      - "3001:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
