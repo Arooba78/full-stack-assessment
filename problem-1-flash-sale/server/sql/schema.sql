@@ -61,6 +61,29 @@ create table if not exists webhook_events (
     received_at timestamptz not null default now()
 );
 
+-- live updates: postgres tells the server whenever stock or a reservation changes
+create or replace function notify_stock() returns trigger as $$
+begin
+    perform pg_notify('stock', json_build_object('id', new.id, 'available', new.available, 'held', new.held, 'sold', new.sold)::text);
+    return new;
+end;
+$$ language plpgsql;
+
+drop trigger if exists stock_changed on products;
+create trigger stock_changed after update on products
+    for each row execute function notify_stock();
+
+create or replace function notify_reservation() returns trigger as $$
+begin
+    perform pg_notify('reservations', json_build_object('id', new.id, 'state', new.state)::text);
+    return new;
+end;
+$$ language plpgsql;
+
+drop trigger if exists reservation_changed on reservations;
+create trigger reservation_changed after insert or update on reservations
+    for each row execute function notify_reservation();
+
 -- seed data
 insert into products (name, price, total, available)
 select 'Limited Edition Hoodie', 12000, 100, 100

@@ -6,6 +6,7 @@ import {idempotent} from "./idempotent.js";
 import {tx} from "./db.js";
 import {transition, startExpiryJob} from "./states.js";
 import {startPayment, requestPayment, validSignature, handlePaymentEvent} from "./payments.js";
+import {startListener, onChange, openStream} from "./live.js";
 
 const app = express();
 // keep the raw bytes too: the webhook signature is checked on them
@@ -17,6 +18,19 @@ app.get ("/api/products/:id", async (req, res) => {
         return res.status(404).json({error: "Not found"});
     }
     res.json(rows[0]);
+});
+
+// live stock: send the numbers now, then again every time they change
+app.get("/api/products/:id/stream", async (req, res) => {
+    const {rows} = await pool.query("select id, available, held, sold from products where id = $1", [req.params.id]);
+    if (rows.length === 0) {
+        return res.status(404).json({error: "Not found"});
+    }
+    const unsubscribe = onChange("stock", (stock) => {
+        if (String(stock.id) === req.params.id) send("stock", stock);
+    });
+    const send = openStream(req, res, unsubscribe);
+    send("stock", rows[0]);
 });
 
 app.post ("/api/reservations", async (req, res) => {
@@ -82,6 +96,28 @@ app.post("/api/webhooks/payments", async (req, res) => {
     res.json({ outcome });
 });
 
+// admin: stock, how many reservations are in each state, the latest 50
+app.get("/api/admin/overview", async (req, res) => {
+    const products = await pool.query("select * from products order by id");
+    const counts = await pool.query("select state, count(*)::int as count from reservations group by state order by state");
+    const recent = await pool.query("select * from reservations order by created_at desc limit 50");
+    res.json({ products: products.rows, counts: counts.rows, reservations: recent.rows });
+});
+
+// admin: the full history of one reservation
+app.get("/api/admin/reservations/:id/audit", async (req, res) => {
+    const {rows} = await pool.query("select * from audit_log where reservation_id = $1 order by id", [req.params.id]);
+    res.json(rows);
+});
+
+// admin live: says "changed" whenever stock or any reservation changes, the page then reloads the overview
+app.get("/api/admin/stream", (req, res) => {
+    const offStock = onChange("stock", () => send("changed", {}));
+    const offReservations = onChange("reservations", (r) => send("changed", r));
+    const send = openStream(req, res, () => { offStock(); offReservations(); });
+    send("changed", {});
+});
+
 app.use((err, req, res, next) => {
   // e.g. /api/products/abc: "abc" is not a valid id
   if (err.code === "22P02") {
@@ -97,5 +133,6 @@ app.use((err, req, res, next) => {
 // make the tables... then open the door
 const schema = fs.readFileSync(new URL("../sql/schema.sql", import.meta.url), "utf8");
 await pool.query(schema);
+await startListener();
 startExpiryJob();
 app.listen(3001, () => console.log("server on 3001"));
