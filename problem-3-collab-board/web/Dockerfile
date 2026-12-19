@@ -1,6 +1,7 @@
 FROM node:22-alpine
-WORKDIR /app
-COPY package*.json ./
+WORKDIR /app/web
+COPY web/package*.json ./
 RUN npm ci
-COPY . .
+COPY web/ ./
+COPY shared/ /app/shared/
 CMD ["npm", "run", "dev", "--", "--host"]

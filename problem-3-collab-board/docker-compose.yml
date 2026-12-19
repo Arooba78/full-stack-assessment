@@ -34,7 +34,9 @@ services:
 
   # the board page
   web:
-    build: ./web
+    build:
+      context: .
+      dockerfile: web/Dockerfile
     environment:
       API_URL: http://server:3003
     ports:
