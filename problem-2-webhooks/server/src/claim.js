@@ -1,7 +1,7 @@
 import { pool } from './db.js';
 
 // how long a worker "owns" a delivery. must be longer than the http timeout (15s)
-export const LEASE_SECONDS = Number(process.env.LEASE_SECONDS || 60);
+export const LEASE_SECONDS = Number(process.env.LEASE_SECONDS || 20);
 
 export async function claimDeliveries(free) {
     const { rows: tenants } = await pool.query(
@@ -11,12 +11,17 @@ export async function claimDeliveries(free) {
     );
     const claimed = [];
     let remaining = free;
-    const order = shuffle(tenants.map((t) => t.id));
-    for (let i = 0; i < order.length && remaining > 0; i++) {
-        const share = Math.ceil(remaining / (order.length - i));
-        const rows = await claimForTenant(order[i], share);
-        claimed.push(...rows);
-        remaining -= rows.length;
+    let hungry = shuffle(tenants.map((t) => t.id));
+    while (remaining > 0 && hungry.length > 0) {
+        const nextRound = [];
+        for (let i = 0; i < hungry.length && remaining > 0; i++) {
+            const share = Math.ceil(remaining / (hungry.length - i));
+            const rows = await claimForTenant(hungry[i], share);
+            claimed.push(...rows);
+            remaining -= rows.length;
+            if (rows.length === share) nextRound.push(hungry[i]);
+        }
+        hungry = nextRound;
     }
     return claimed;
 }
