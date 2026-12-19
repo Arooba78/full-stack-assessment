@@ -36,14 +36,27 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
 
     function connect() {
         if (!state.wantOnline || socket) return;
-        socket = new WebSocket(`${url}?board=${boardId}&user=${encodeURIComponent(userId)}`);
-        socket.onmessage = (e) => handle(JSON.parse(e.data));
-        socket.onclose = () => {
-            socket = null;
-            state.online = false;
-            onChange(state);
+        const mine = new WebSocket(`${url}?board=${boardId}&user=${encodeURIComponent(userId)}`);
+        socket = mine;
+        mine.onmessage = (e) => socket === mine && handle(JSON.parse(e.data));
+        mine.onclose = () => {
+            if (socket !== mine) return;
+            disconnect();
             if (state.wantOnline) retry = setTimeout(connect, 1000);
         };
+    }
+
+    // drop the socket at once instead of waiting for its close event (that can hang while still connecting)
+    function disconnect() {
+        socket?.close();
+        socket = null;
+        state.online = false;
+        onChange(state);
+    }
+
+    function reconnect() {
+        disconnect();
+        connect();
     }
 
     function handle(m) {
@@ -55,7 +68,7 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         } else if (m.type === 'applied') {
             const result = apply(state.confirmed, m.op);
             // a gap or a rule disagreement should never happen, but if it does: start over from a fresh snapshot
-            if (m.seq !== state.confirmed.seq + 1 || result.error) return socket.close();
+            if (m.seq !== state.confirmed.seq + 1 || result.error) return reconnect();
             state.confirmed = { ...result.board, seq: m.seq };
             take(m.op.id);
         } else if (m.type === 'rejected') {
@@ -66,7 +79,7 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         } else if (m.type === 'error') {
             state.error = m.error;
             state.wantOnline = false;
-            socket.close();
+            disconnect();
         }
         refresh();
     }
@@ -86,7 +99,7 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         state.wantOnline = on;
         clearTimeout(retry);
         if (on) connect();
-        else socket?.close();
+        else disconnect();
         refresh();
     }
 
