@@ -38,6 +38,7 @@ services:
     environment:
       DATABASE_URL: postgres://app:app@db:5432/webhooks
       LEASE_SECONDS: 60
+      FAST_MODE: "true"   # demo: retries take ~2 minutes, not ~24 hours
       CONCURRENCY: 20
     depends_on:
       db:

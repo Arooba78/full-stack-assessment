@@ -75,6 +75,19 @@ app.post('/api/endpoints/:id/rotate-secret', async (req, res) => {
     }
     res.json(rows[0]);
 });
+app.post('/api/deliveries/replay', async (req, res) => {
+    const { ids, endpointId } = req.body ?? {};
+    if (endpointId === undefined) {
+        return res.status(400).json({ error: 'send ids or endpointId' });
+    }
+    const { rowCount } = await pool.query(
+        `update deliveries set status = 'PENDING', attempts = 0, next_attempt_at = now()
+         where tenant_id = $1 and status = 'DEAD'
+           and (id = any($2::bigint[]) or endpoint_id = $3)`,
+        [req.tenant.id, ids ?? [], endpointId ?? null]
+    );
+    res.json({ replayed: rowCount });
+});
 
 // publish an event. 202 = accepted, it will be delivered in the background
 app.post('/api/events', async (req, res) => {
@@ -94,7 +107,6 @@ app.use((err, req, res, next) => {
     res.status(500).json({ error: 'something went wrong' });
 });
 
-// only when run as `node src/api.js`, not when a test imports this file
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await migrate();
     const port = process.env.PORT || 3002;

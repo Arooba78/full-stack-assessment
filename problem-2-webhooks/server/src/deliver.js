@@ -1,5 +1,6 @@
 import { pool } from './db.js';
 import { webhookHeaders } from './sign.js';
+import { decide } from './retry.js';
 
 const TIMEOUT_MS = 15000;
 const cut = (text) => (text == null ? null : String(text).slice(0, 2000));
@@ -24,9 +25,11 @@ export async function deliver(delivery) {
     let statusCode = null;
     let responseBody = null;
     let error = null;
+    let retryAfter = null;
     try {
         const res = await fetch(row.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
         statusCode = res.status;
+        retryAfter = res.headers.get('retry-after');
         responseBody = await res.text();
     } catch (err) {
         error = err.name === 'TimeoutError' ? `no answer in ${TIMEOUT_MS / 1000}s` : err.message;
@@ -38,16 +41,18 @@ export async function deliver(delivery) {
         [delivery.id, durationMs, statusCode, error, headers, cut(body), cut(responseBody)]
     );
 
-    // 3. done, or try again later
-    const ok = statusCode >= 200 && statusCode < 300;
-    if (ok) {
+    // 3. done, retry later, or give up (rules in retry.js).
+    //    "and status = 'PENDING'" so a late worker can't undo a result another worker already wrote
+    const next = decide({ statusCode, attempt: delivery.attempts, retryAfter });
+    if (next.action === 'succeed') {
         await pool.query("update deliveries set status = 'SUCCEEDED' where id = $1", [delivery.id]);
+    } else if (next.action === 'dead') {
+        await pool.query("update deliveries set status = 'DEAD' where id = $1 and status = 'PENDING'", [delivery.id]);
     } else {
-        // simple retry for now; backoff, 429 and dead letters come in the next commit
         await pool.query(
-            "update deliveries set next_attempt_at = now() + interval '10 seconds' where id = $1 and status = 'PENDING'",
-            [delivery.id]
+            "update deliveries set next_attempt_at = now() + $2 * interval '1 second' where id = $1 and status = 'PENDING'",
+            [delivery.id, next.delaySeconds]
         );
     }
-    return { ok, statusCode, error, durationMs };
+    return { ...next, statusCode, error, durationMs };
 }
