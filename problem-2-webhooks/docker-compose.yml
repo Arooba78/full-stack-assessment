@@ -34,8 +34,11 @@ services:
   worker:
     build: ./server
     command: ["node", "src/worker.js"]
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgres://app:app@db:5432/webhooks
+      LEASE_SECONDS: 60
+      CONCURRENCY: 20
     depends_on:
       db:
         condition: service_healthy
