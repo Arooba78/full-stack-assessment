@@ -19,9 +19,9 @@ const TOTAL = Number(process.argv[2] || 20000);
 // so they keep arriving while the noisy backlog is at its biggest
 const quiet = Math.round(TOTAL * 0.05);
 const plan = [
-    { tenant: 'noisy', key: 'key_noisy', count: TOTAL - 2 * quiet, keys: 400, pauseMs: 0 },
-    { tenant: 'acme', key: 'key_acme', count: quiet, keys: 200, pauseMs: 20000 },
-    { tenant: 'globex', key: 'key_globex', count: quiet, keys: 200, pauseMs: 20000 },
+    { tenant: 'megastore', key: 'key_megastore', count: TOTAL - 2 * quiet, keys: 400, pauseMs: 0 },
+    { tenant: 'bookshop', key: 'key_bookshop', count: quiet, keys: 200, pauseMs: 20000 },
+    { tenant: 'cafe', key: 'key_cafe', count: quiet, keys: 200, pauseMs: 20000 },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -134,13 +134,13 @@ for (const a of received.accepted) {
 }
 
 // ---- check 3: fairness, time from publish to first arrival per tenant
-const waits = { noisy: [], acme: [], globex: [] };
+const waits = { megastore: [], bookshop: [], cafe: [] };
 for (const [id, p] of published) {
     const a = firstArrival.get(id);
     if (a) waits[p.tenant].push(a.at - p.at);
 }
-const quietP95 = Math.max(pct(waits.acme, 95), pct(waits.globex, 95));
-const noisyP95 = pct(waits.noisy, 95);
+const quietP95 = Math.max(pct(waits.bookshop, 95), pct(waits.cafe, 95));
+const noisyP95 = pct(waits.megastore, 95);
 
 console.log('receiver counts:', received.counts);
 console.log(`lost events:        ${lost.length}`);
@@ -148,7 +148,7 @@ console.log(`duplicates:         ${duplicates}  (allowed: at-least-once, same ev
 console.log(`out of order:       ${outOfOrder}`);
 console.log('time to deliver (publish -> first arrival):');
 for (const [tenant, list] of Object.entries(waits)) {
-    console.log(`  ${tenant.padEnd(7)} p50 ${(pct(list, 50) / 1000).toFixed(1)}s   p95 ${(pct(list, 95) / 1000).toFixed(1)}s   (${list.length} events)`);
+    console.log(`  ${tenant.padEnd(10)} p50 ${(pct(list, 50) / 1000).toFixed(1)}s   p95 ${(pct(list, 95) / 1000).toFixed(1)}s   (${list.length} events)`);
 }
 
 const fair = quietP95 < noisyP95 / 2;

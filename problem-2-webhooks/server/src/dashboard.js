@@ -23,7 +23,7 @@ export async function dashboard(tenantId) {
     return rows.map((r) => ({
         ...r,
         success_rate: r.attempts ? Math.round((r.ok / r.attempts) * 1000) / 10 : null,
-        warning: r.state === 'PAUSED' ? `paused after ${r.failures} failures in a row, ${r.queue_depth} events waiting` : null,
+        warning: r.state === 'PAUSED' ? `paused: too many failures in a row. ${r.queue_depth} events are waiting and will go out in order when you resume` : null,
     }));
 }
 

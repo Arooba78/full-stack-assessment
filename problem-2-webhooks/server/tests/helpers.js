@@ -8,7 +8,7 @@ export async function resetDb() {
     await pool.query("update endpoints set state = 'ACTIVE', failures = 0, old_secret = null, old_secret_expires_at = null, url = 'http://127.0.0.1:1/'");
 }
 
-// { acme: { tenantId, endpointId, secret }, ... }
+// { bookshop: { tenantId, endpointId, secret }, ... }
 export async function ids() {
     const { rows } = await pool.query('select t.name, t.id as tenant_id, e.id as endpoint_id, e.secret from tenants t join endpoints e on e.tenant_id = t.id');
     return Object.fromEntries(rows.map((r) => [r.name, { tenantId: r.tenant_id, endpointId: r.endpoint_id, secret: r.secret }]));

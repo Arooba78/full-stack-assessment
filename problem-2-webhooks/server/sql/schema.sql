@@ -60,11 +60,11 @@ create index if not exists attempts_delivery on attempts (delivery_id);
 create index if not exists attempts_recent on attempts (started_at);
 create index if not exists deliveries_order on deliveries (endpoint_id, ordering_key, id) where status = 'PENDING';
 
--- seed: api keys are key_acme, key_globex, key_noisy
+-- seed: api keys are key_bookshop, key_cafe, key_megastore (megastore is the noisy one)
 insert into tenants (name, api_key_hash) values
-    ('acme', encode(sha256('key_acme'), 'hex')),
-    ('globex', encode(sha256('key_globex'), 'hex')),
-    ('noisy', encode(sha256('key_noisy'), 'hex'))
+    ('bookshop', encode(sha256('key_bookshop'), 'hex')),
+    ('cafe', encode(sha256('key_cafe'), 'hex')),
+    ('megastore', encode(sha256('key_megastore'), 'hex'))
 on conflict (name) do nothing;
 
 insert into endpoints (tenant_id, url, secret)

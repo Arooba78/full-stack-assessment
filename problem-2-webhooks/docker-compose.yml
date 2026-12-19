@@ -55,5 +55,15 @@ services:
     ports:
       - "4100:4100"
 
+  # the tenant dashboard
+  web:
+    build: ./web
+    environment:
+      API_URL: http://api:3002
+    ports:
+      - "5174:5174"
+    depends_on:
+      - api
+
 volumes:
   pgdata:

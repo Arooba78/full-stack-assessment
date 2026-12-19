@@ -13,14 +13,14 @@ afterAll(async () => { customer.close(); await pool.end(); });
 beforeEach(async () => {
     await resetDb();
     t = await ids();
-    await setUrl(t.acme.endpointId, customer.url);
+    await setUrl(t.bookshop.endpointId, customer.url);
     customer.received.length = 0;
     customer.reply(() => ({ status: 200 }));
 });
 
-// publish one acme event and run it through one try
+// publish one bookshop event and run it through one try
 async function oneTry() {
-    await publishEvent(t.acme.tenantId, { type: 'order.paid', payload: { n: 1 } });
+    await publishEvent(t.bookshop.tenantId, { type: 'order.paid', payload: { n: 1 } });
     const [d] = await claimDeliveries(1);
     await deliver(d);
     return delivery(d.id);
@@ -32,7 +32,7 @@ describe('delivering', () => {
         expect(d.status).toBe('SUCCEEDED');
         const { headers, body } = customer.received[0];
         expect(headers['webhook-id']).toBe(d.event_id);
-        expect(verify(t.acme.secret, headers, body)).toBe(true);
+        expect(verify(t.bookshop.secret, headers, body)).toBe(true);
         const { rows } = await pool.query('select status_code, request_headers from attempts where delivery_id = $1', [d.id]);
         expect(rows[0].status_code).toBe(200);
     });
@@ -59,7 +59,7 @@ describe('delivering', () => {
 
     it('the 8th failure sends it to the dead letters', async () => {
         customer.reply(() => ({ status: 500 }));
-        await publishEvent(t.acme.tenantId, { type: 'x', payload: {} });
+        await publishEvent(t.bookshop.tenantId, { type: 'x', payload: {} });
         await pool.query('update deliveries set attempts = 7');
         const [d] = await claimDeliveries(1);
         await deliver(d);
@@ -67,7 +67,7 @@ describe('delivering', () => {
     });
 
     it('sent but not recorded (worker killed): sent again with the SAME webhook-id', async () => {
-        await publishEvent(t.acme.tenantId, { type: 'order.paid', payload: {} });
+        await publishEvent(t.bookshop.tenantId, { type: 'order.paid', payload: {} });
         const [first] = await claimDeliveries(1);
         await deliver(first);
         // pretend the worker died before writing "succeeded": undo it and let the lease run out
@@ -81,7 +81,7 @@ describe('delivering', () => {
     it('circuit breaker: failures in a row pause the endpoint (threshold 3 in tests)', async () => {
         customer.reply(() => ({ status: 500 }));
         for (let i = 0; i < 3; i++) await oneTry();
-        const { rows } = await pool.query('select state, failures from endpoints where id = $1', [t.acme.endpointId]);
+        const { rows } = await pool.query('select state, failures from endpoints where id = $1', [t.bookshop.endpointId]);
         expect(rows[0]).toEqual({ state: 'PAUSED', failures: 3 });
     });
 
@@ -92,7 +92,7 @@ describe('delivering', () => {
         await oneTry();
         customer.reply(() => ({ status: 200 }));
         await oneTry();
-        const { rows } = await pool.query('select state, failures from endpoints where id = $1', [t.acme.endpointId]);
+        const { rows } = await pool.query('select state, failures from endpoints where id = $1', [t.bookshop.endpointId]);
         expect(rows[0]).toEqual({ state: 'ACTIVE', failures: 0 });
     });
 });
