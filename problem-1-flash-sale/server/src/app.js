@@ -7,8 +7,10 @@ import {tx} from "./db.js";
 import {transition, startExpiryJob} from "./states.js";
 import {startPayment, requestPayment, validSignature, handlePaymentEvent} from "./payments.js";
 import {startListener, onChange, openStream} from "./live.js";
+import {fileURLToPath} from "node:url";
 
-const app = express();
+// exported so the tests can start it on a random port
+export const app = express();
 // keep the raw bytes too: the webhook signature is checked on them
 app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
 
@@ -130,9 +132,16 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: "something went wrong" });
 });
 
-// make the tables... then open the door
-const schema = fs.readFileSync(new URL("../sql/schema.sql", import.meta.url), "utf8");
-await pool.query(schema);
-await startListener();
-startExpiryJob();
-app.listen(3001, () => console.log("server on 3001"));
+// make the tables (safe to run every start)
+export async function migrate() {
+    const schema = fs.readFileSync(new URL("../sql/schema.sql", import.meta.url), "utf8");
+    await pool.query(schema);
+}
+
+// only when run as `node src/app.js`, not when a test imports this file
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    await migrate();
+    await startListener();
+    startExpiryJob();
+    app.listen(3001, () => console.log("server on 3001"));
+}
