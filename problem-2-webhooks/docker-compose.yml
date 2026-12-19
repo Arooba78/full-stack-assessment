@@ -1,0 +1,44 @@
+name: webhooks
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: webhooks
+    ports:
+      - "5434:5432"   # 5434 on the host so it doesn't clash with problem 1's database
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d webhooks"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # the http api tenants talk to
+  api:
+    build: ./server
+    command: ["node", "src/api.js"]
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/webhooks
+      PORT: 3002
+    ports:
+      - "3002:3002"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # sends the webhooks. no port, so `docker compose up --scale worker=3` works
+  worker:
+    build: ./server
+    command: ["node", "src/worker.js"]
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/webhooks
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
