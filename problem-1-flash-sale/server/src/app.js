@@ -5,9 +5,11 @@ import {reserve} from "./reserve.js";
 import {idempotent} from "./idempotent.js";
 import {tx} from "./db.js";
 import {transition, startExpiryJob} from "./states.js";
+import {startPayment, requestPayment, validSignature, handlePaymentEvent} from "./payments.js";
 
 const app = express();
-app.use(express.json());
+// keep the raw bytes too: the webhook signature is checked on them
+app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
 
 app.get ("/api/products/:id", async (req, res) => {
     const {rows} = await pool.query ("select * from products where id = $1", [req.params.id]);
@@ -54,6 +56,30 @@ app.post("/api/reservations/:id/cancel", async (req, res) => {
         return res.status(404).json({error: "Not found"});
     }
     res.json(reservation);
+});
+
+// pay for my hold. 202 = accepted, the result comes later by webhook
+app.post("/api/reservations/:id/checkout", async (req, res) => {
+    const userId = req.get("X-user-id");
+    const key = req.get("idempotency-key");
+    const result = await idempotent(userId, "checkout", key, { id: req.params.id }, async (client) => {
+        const payment = await startPayment(client, userId, req.params.id);
+        return { status: 202, body: payment };
+    });
+    // only charge for a new checkout, never for a replayed one
+    if (!result.replayed) {
+        requestPayment(result.body);
+    }
+    res.status(result.status).json(result.body);
+});
+
+// the payment provider calls this when a charge succeeds or fails
+app.post("/api/webhooks/payments", async (req, res) => {
+    if (!validSignature(req.rawBody, req.get("x-signature"))) {
+        return res.status(401).json({error: "bad signature"});
+    }
+    const outcome = await handlePaymentEvent(req.body);
+    res.json({ outcome });
 });
 
 app.use((err, req, res, next) => {

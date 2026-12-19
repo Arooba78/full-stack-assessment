@@ -52,6 +52,15 @@ create table if not exists idempotency_keys (
     primary key (user_id, endpoint, key)
 );
 
+-- which payment try is the latest. bumped on every checkout
+alter table reservations add column if not exists payment_attempt int not null default 0;
+
+-- the provider can send the same webhook twice, we handle each event id once
+create table if not exists webhook_events (
+    event_id text primary key,
+    received_at timestamptz not null default now()
+);
+
 -- seed data
 insert into products (name, price, total, available)
 select 'Limited Edition Hoodie', 12000, 100, 100

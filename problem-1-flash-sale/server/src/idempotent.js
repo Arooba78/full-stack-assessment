@@ -23,7 +23,8 @@ export async function idempotent(userId, endpoint, key, body, work) {
             if (rows[0].request !== request) {
                 throw httpError(422, 'this key was already used for a different request');
             }
-            return { status: rows[0].response_status, body: rows[0].response_body };
+            // replayed: true tells the caller nothing new happened (e.g. don't charge again)
+            return { status: rows[0].response_status, body: rows[0].response_body, replayed: true };
         }
 
         // 3. first time: do the work, then save its answer.

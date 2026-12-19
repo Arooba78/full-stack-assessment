@@ -21,11 +21,23 @@ services:
     environment:
       DATABASE_URL: postgres://app:app@db:5432/flash_sale
       PORT: 3001
+      PAYMENTS_URL: http://payment-mock:4000
+      WEBHOOK_SECRET: dev-webhook-secret
     ports:
       - "3001:3001"
     depends_on:
       db:
         condition: service_healthy
+
+  payment-mock:
+    build: ./payment-mock
+    environment:
+      WEBHOOK_URL: http://server:3001/api/webhooks/payments
+      WEBHOOK_SECRET: dev-webhook-secret
+      DECLINE_RATE: 0.2
+      TIMEOUT_RATE: 0.1
+      DUPLICATE_RATE: 0.05
+      OUT_OF_ORDER_RATE: 0.05
 
 volumes:
   pgdata:
