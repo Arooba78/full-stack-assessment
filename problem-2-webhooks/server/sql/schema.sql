@@ -56,6 +56,8 @@ create table if not exists attempts (
 
 -- speed only: find waiting rows fast
 create index if not exists deliveries_due on deliveries (tenant_id, next_attempt_at) where status = 'PENDING';
+create index if not exists attempts_delivery on attempts (delivery_id);
+create index if not exists attempts_recent on attempts (started_at);
 create index if not exists deliveries_order on deliveries (endpoint_id, ordering_key, id) where status = 'PENDING';
 
 -- seed: api keys are key_acme, key_globex, key_noisy

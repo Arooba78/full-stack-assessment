@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { pool, migrate } from './db.js';
 import { publishEvent } from './publish.js';
 import { resumeEndpoint } from './breaker.js';
+import { dashboard, listDeliveries, deliveryDetail } from './dashboard.js';
 
 export const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -105,6 +106,44 @@ app.post('/api/deliveries/replay', async (req, res) => {
 app.post('/api/events', async (req, res) => {
     const result = await publishEvent(req.tenant.id, req.body);
     res.status(202).json(result);
+});
+
+// dashboard numbers once
+app.get('/api/dashboard', async (req, res) => {
+    res.json(await dashboard(req.tenant.id));
+});
+
+// dashboard numbers live (server-sent events): the server sends fresh numbers whenever they
+// changed, checked every 2 seconds. the page reads it with fetch() so it can send x-api-key
+app.get('/api/stream', async (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+    let last = '';
+    const push = async () => {
+        const now = JSON.stringify(await dashboard(req.tenant.id));
+        if (now !== last) res.write(`event: dashboard\ndata: ${now}\n\n`);
+        last = now;
+    };
+    await push();
+    const timer = setInterval(() => push().catch(() => {}), 2000);
+    const ping = setInterval(() => res.write(': ping\n\n'), 15000);
+    req.on('close', () => {
+        clearInterval(timer);
+        clearInterval(ping);
+    });
+});
+
+// event explorer: ?type=order.paid&status=DEAD&endpointId=1&from=2026-12-19&to=...&before=123
+app.get('/api/deliveries', async (req, res) => {
+    res.json(await listDeliveries(req.tenant.id, req.query));
+});
+
+// one delivery with its full attempt history
+app.get('/api/deliveries/:id', async (req, res) => {
+    const detail = await deliveryDetail(req.tenant.id, req.params.id);
+    if (!detail) {
+        return res.status(404).json({ error: 'not found' });
+    }
+    res.json(detail);
 });
 
 app.use((err, req, res, next) => {
