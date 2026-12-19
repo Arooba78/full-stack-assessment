@@ -2,6 +2,7 @@ import express from "express";
 import fs from "fs";
 import {pool} from "./db.js";
 import {reserve} from "./reserve.js";
+import {idempotent} from "./idempotent.js";
 
 const app = express();
 app.use(express.json());
@@ -20,11 +21,15 @@ app.post ("/api/reservations", async (req, res) => {
         return res.status(400).json({error: "Missing user id"});
     }
     const {productId, quantity} = req.body;
-    if (quantity < 1) {
+    if (!Number.isInteger(quantity) || quantity < 1) {
         return res.status(400).json({error: "Quantity must be 1 or more"});
     }
-    const reservation = await reserve (userId, productId, quantity);
-    res.status(201).json(reservation);
+    const key = req.get("idempotency-key");
+    const result = await idempotent(userId, "reserve", key, req.body, async (client) => {
+        const reservation = await reserve(client, userId, productId, quantity);
+        return { status: 201, body: reservation };
+    });
+    res.status(result.status).json(result.body);
 });
 
 app.get("/api/reservations", async (req, res) => {

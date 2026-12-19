@@ -19,7 +19,17 @@ create table if not exists reservations (
     created_at timestamptz not null default now()
 );
 
--- seed: one product, only if the table is empty
+create table if not exists idempotency_keys (
+    user_id text not null,
+    endpoint text not null,
+    key text not null,
+    request text not null,
+    response_body jsonb,
+    response_status int,
+    primary key (user_id, endpoint, key)
+);
+
+-- seed data
 insert into products (name, price, total, available)
 select 'Flash Runner', 12000, 100, 100
 where not exists (select 1 from products);
