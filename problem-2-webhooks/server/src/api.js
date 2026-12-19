@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import { fileURLToPath } from 'url';
 import { pool, migrate } from './db.js';
 import { publishEvent } from './publish.js';
+import { resumeEndpoint } from './breaker.js';
 
 export const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -32,7 +33,9 @@ app.use('/api', async (req, res, next) => {
 // my endpoints (secrets are not shown here)
 app.get('/api/endpoints', async (req, res) => {
     const { rows } = await pool.query(
-        'select id, url, event_types, state, failures from endpoints where tenant_id = $1 order by id',
+        `select id, url, event_types, state, failures,
+                (select count(*)::int from deliveries d where d.endpoint_id = endpoints.id and d.status = 'PENDING') as waiting
+         from endpoints where tenant_id = $1 order by id`,
         [req.tenant.id]
     );
     res.json(rows);
@@ -75,9 +78,18 @@ app.post('/api/endpoints/:id/rotate-secret', async (req, res) => {
     }
     res.json(rows[0]);
 });
+// resume a paused endpoint (circuit breaker). its waiting events go out in order
+app.post('/api/endpoints/:id/resume', async (req, res) => {
+    const result = await resumeEndpoint(req.tenant.id, req.params.id);
+    if (!result) {
+        return res.status(404).json({ error: 'not found' });
+    }
+    res.json(result);
+});
+
 app.post('/api/deliveries/replay', async (req, res) => {
     const { ids, endpointId } = req.body ?? {};
-    if (endpointId === undefined) {
+    if (!Array.isArray(ids) && endpointId === undefined) {
         return res.status(400).json({ error: 'send ids or endpointId' });
     }
     const { rowCount } = await pool.query(

@@ -5,7 +5,9 @@ export const LEASE_SECONDS = Number(process.env.LEASE_SECONDS || 60);
 
 export async function claimDeliveries(free) {
     const { rows: tenants } = await pool.query(
-        `select t.id from tenants t where exists (select 1 from deliveries d where d.tenant_id = t.id and d.status = 'PENDING' and d.next_attempt_at <= now())`
+        `select t.id from tenants t where exists (
+             select 1 from deliveries d join endpoints e on e.id = d.endpoint_id
+             where d.tenant_id = t.id and d.status = 'PENDING' and d.next_attempt_at <= now() and e.state = 'ACTIVE')`
     );
     const claimed = [];
     let remaining = free;
@@ -25,6 +27,8 @@ async function claimForTenant(tenantId, limit) {
          where id in (
              select d.id from deliveries d
              where d.tenant_id = $1 and d.status = 'PENDING' and d.next_attempt_at <= now()
+               -- circuit breaker: a paused endpoint's rows just wait here (buffered, not dropped)
+               and exists (select 1 from endpoints e where e.id = d.endpoint_id and e.state = 'ACTIVE')
                and not exists (
                    select 1 from deliveries earlier
                    where earlier.endpoint_id = d.endpoint_id

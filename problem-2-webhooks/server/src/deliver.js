@@ -1,6 +1,7 @@
 import { pool } from './db.js';
 import { webhookHeaders } from './sign.js';
 import { decide } from './retry.js';
+import { recordResult } from './breaker.js';
 
 const TIMEOUT_MS = 15000;
 const cut = (text) => (text == null ? null : String(text).slice(0, 2000));
@@ -54,5 +55,7 @@ export async function deliver(delivery) {
             [delivery.id, next.delaySeconds]
         );
     }
+    // 4. circuit breaker bookkeeping for this endpoint
+    await recordResult(delivery.endpoint_id, next.action === 'succeed', statusCode);
     return { ...next, statusCode, error, durationMs };
 }
