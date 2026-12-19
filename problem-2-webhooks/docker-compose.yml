@@ -39,10 +39,21 @@ services:
       DATABASE_URL: postgres://app:app@db:5432/webhooks
       LEASE_SECONDS: 60
       FAST_MODE: "true"   # demo: retries take ~2 minutes, not ~24 hours
-      CONCURRENCY: 20
+      CONCURRENCY: 50
     depends_on:
       db:
         condition: service_healthy
+
+  # fake customer server: slow, flaky, sometimes 429, has an outage switch
+  receiver:
+    build: ./receiver
+    environment:
+      FAILURE_RATE: 0.1
+      RATE_429: 0.05
+      SLOW_RATE: 0.1
+      MAX_LATENCY_MS: 10000
+    ports:
+      - "4100:4100"
 
 volumes:
   pgdata:
