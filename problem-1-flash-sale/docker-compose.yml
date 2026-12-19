@@ -39,5 +39,14 @@ services:
       DUPLICATE_RATE: 0.05
       OUT_OF_ORDER_RATE: 0.05
 
+  web:
+    build: ./web
+    environment:
+      API_URL: http://server:3001
+    ports:
+      - "5173:5173"
+    depends_on:
+      - server
+
 volumes:
   pgdata:
