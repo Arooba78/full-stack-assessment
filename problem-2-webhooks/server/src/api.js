@@ -55,6 +55,27 @@ app.post('/api/endpoints', async (req, res) => {
     res.status(201).json(rows[0]);
 });
 
+// rotate the signing secret. the old one keeps working for `windowMinutes` (default 60)
+// so the customer has time to switch, then it stops
+app.post('/api/endpoints/:id/rotate-secret', async (req, res) => {
+    const windowMinutes = Number(req.body?.windowMinutes ?? 60);
+    if (!Number.isFinite(windowMinutes) || windowMinutes < 0) {
+        return res.status(400).json({ error: 'windowMinutes must be 0 or more' });
+    }
+    const secret = 'whsec_' + randomBytes(24).toString('hex');
+    const { rows } = await pool.query(
+        `update endpoints
+         set old_secret = secret, old_secret_expires_at = now() + $1 * interval '1 minute', secret = $2
+         where id = $3 and tenant_id = $4
+         returning id, secret, old_secret_expires_at`,
+        [windowMinutes, secret, req.params.id, req.tenant.id]
+    );
+    if (rows.length === 0) {
+        return res.status(404).json({ error: 'not found' });
+    }
+    res.json(rows[0]);
+});
+
 // publish an event. 202 = accepted, it will be delivered in the background
 app.post('/api/events', async (req, res) => {
     const result = await publishEvent(req.tenant.id, req.body);
@@ -62,6 +83,10 @@ app.post('/api/events', async (req, res) => {
 });
 
 app.use((err, req, res, next) => {
+    // e.g. /api/endpoints/abc/...: "abc" is not a valid id
+    if (err.code === '22P02') {
+        return res.status(404).json({ error: 'not found' });
+    }
     if (err.status) {
         return res.status(err.status).json({ error: err.message });
     }
