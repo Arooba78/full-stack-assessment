@@ -1,6 +1,7 @@
 FROM node:22-alpine
-WORKDIR /app
-COPY package*.json ./
+WORKDIR /app/server
+COPY server/package*.json ./
 RUN npm ci --omit=dev
-COPY . .
+COPY server/ ./
+COPY shared/ /app/shared/
 CMD ["node", "src/server.js"]

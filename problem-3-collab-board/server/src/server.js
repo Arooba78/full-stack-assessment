@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import { pool, migrate } from './db.js';
 import { loadBoard, roleOf } from './board.js';
+import { onConnection } from './sync.js';
 
 export const app = express();
 app.use(express.json());
@@ -12,7 +13,7 @@ app.get('/api/health', (req, res) => {
     res.json({ ok: true });
 });
 
-// no real login: x-user-id says who you are (ali, sara or omar in the seed)
+// not real auth: demo users pick who they are
 app.use('/api', (req, res, next) => {
     req.userId = req.get('x-user-id');
     if (!req.userId) {
@@ -21,7 +22,6 @@ app.use('/api', (req, res, next) => {
     next();
 });
 
-// boards this user is on, with their role
 app.get('/api/boards', async (req, res) => {
     const { rows } = await pool.query(
         `select b.id, b.title, m.role from boards b join board_members m on m.board_id = b.id
@@ -31,7 +31,6 @@ app.get('/api/boards', async (req, res) => {
     res.json(rows);
 });
 
-// the full board (the page loads this once, then live changes come over the websocket)
 app.get('/api/boards/:id', async (req, res) => {
     const role = await roleOf(req.params.id, req.userId);
     if (!role) {
@@ -49,11 +48,8 @@ app.use((err, req, res, next) => {
 });
 
 export const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
-
-wss.on('connection', (socket) => {
-    socket.send(JSON.stringify({ type: 'hello' }));
-});
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+wss.on('connection', onConnection);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await migrate();

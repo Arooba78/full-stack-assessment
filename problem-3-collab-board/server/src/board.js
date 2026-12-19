@@ -22,7 +22,6 @@ export async function loadBoard(boardId) {
     };
 }
 
-// owner / editor / viewer, or null if the user is not on this board
 export async function roleOf(boardId, userId) {
     const { rows } = await pool.query('select role from board_members where board_id = $1 and user_id = $2', [boardId, userId]);
     return rows[0]?.role ?? null;

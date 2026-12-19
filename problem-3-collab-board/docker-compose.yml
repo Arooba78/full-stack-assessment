@@ -19,7 +19,10 @@ services:
 
   # http api + websocket for live changes
   server:
-    build: ./server
+    # built from this folder (not ./server) because it needs ../shared too
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     environment:
       DATABASE_URL: postgres://app:app@db:5432/board
       PORT: 3003

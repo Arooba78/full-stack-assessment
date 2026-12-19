@@ -8,13 +8,11 @@ export function apply(board, op) {
     return { board: rule.change(board, op) };
 }
 
-// small helpers that return a new board with one column / card replaced
 const setColumn = (board, column) => ({ ...board, columns: { ...board.columns, [column.id]: column } });
 const setCard = (board, card) => ({ ...board, cards: { ...board.cards, [card.id]: card } });
 
 const live = (thing) => thing && !thing.deleted;
 
-// a card is "gone" if it was deleted or its whole column was deleted
 function cardProblem(board, cardId) {
     const card = board.cards[cardId];
     if (!card) return 'card not found';
@@ -29,10 +27,25 @@ function badTitle(title) {
     return null;
 }
 
+function badValue(name, value) {
+    if (name === 'title') return badTitle(value);
+    if (name === 'description') {
+        return typeof value === 'string' && value.length <= 10000 ? null : 'description must be text (max 10,000 characters)';
+    }
+    if (name === 'assignee') {
+        return value === null || (typeof value === 'string' && value.length <= 100) ? null : 'assignee must be a name or empty';
+    }
+    if (name === 'dueDate') {
+        // JS turns "2026-02-31" into March 3, so check it round-trips
+        const real = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+        return value === null || real ? null : 'due date must be a real date like 2026-12-31';
+    }
+    return `unknown field: ${name}`;
+}
+
 const badPosition = (p) => (typeof p === 'number' && Number.isFinite(p) ? null : 'position must be a number');
 
 const RULES = {
-    // ---- columns
     addColumn: {
         check: (b, op) => (b.columns[op.columnId] ? 'column already exists' : badTitle(op.title) || badPosition(op.position)),
         change: (b, op) => setColumn(b, { id: op.columnId, title: op.title, position: op.position, deleted: false }),
@@ -45,7 +58,6 @@ const RULES = {
         check: (b, op) => (live(b.columns[op.columnId]) ? badPosition(op.position) : 'column not found'),
         change: (b, op) => setColumn(b, { ...b.columns[op.columnId], position: op.position }),
     },
-    // the cards stay inside, hidden. restoring the column brings them all back
     deleteColumn: {
         check: (b, op) => (live(b.columns[op.columnId]) ? null : 'column not found'),
         change: (b, op) => setColumn(b, { ...b.columns[op.columnId], deleted: true }),
@@ -55,11 +67,14 @@ const RULES = {
         change: (b, op) => setColumn(b, { ...b.columns[op.columnId], deleted: false }),
     },
 
-    // ---- cards
     addCard: {
         check: (b, op) => {
             if (b.cards[op.cardId]) return 'card already exists';
             if (!live(b.columns[op.columnId])) return 'column not found';
+            for (const name of CARD_FIELDS) {
+                const bad = op[name] !== undefined && badValue(name, op[name]);
+                if (bad) return bad;
+            }
             return badTitle(op.title) || badPosition(op.position);
         },
         change: (b, op) =>
@@ -74,22 +89,20 @@ const RULES = {
                 deleted: false,
             }),
     },
-    // only the fields that were changed are sent. so two people editing
-    // different fields of one card both win; the same field: the later one wins
     updateCard: {
         check: (b, op) => {
             const problem = cardProblem(b, op.cardId);
             if (problem) return problem;
             const names = Object.keys(op.fields ?? {});
             if (names.length === 0) return 'nothing to change';
-            const unknown = names.find((n) => !CARD_FIELDS.includes(n));
-            if (unknown) return `unknown field: ${unknown}`;
-            if ('title' in op.fields) return badTitle(op.fields.title);
+            for (const name of names) {
+                const bad = badValue(name, op.fields[name]);
+                if (bad) return bad;
+            }
             return null;
         },
         change: (b, op) => setCard(b, { ...b.cards[op.cardId], ...op.fields }),
     },
-    // two people move the same card: both moves apply in order, so the later one wins
     moveCard: {
         check: (b, op) => {
             const problem = cardProblem(b, op.cardId);
@@ -99,8 +112,6 @@ const RULES = {
         },
         change: (b, op) => setCard(b, { ...b.cards[op.cardId], columnId: op.columnId, position: op.position }),
     },
-    // delete wins over edits: once deleted, later edits and moves are rejected
-    // (and the person who made them is told, so nothing disappears silently)
     deleteCard: {
         check: (b, op) => cardProblem(b, op.cardId),
         change: (b, op) => setCard(b, { ...b.cards[op.cardId], deleted: true }),
@@ -111,11 +122,7 @@ const RULES = {
     },
 };
 
-// ---- order on screen
-
-// sort by position, and if two have the same position (two people dropped a card
-// in the same spot at the same time) by id. ids are unique, so the order is the
-// same everywhere and both cards stay
+// same position (two people dropped a card in one spot): id decides, the same everywhere
 const byPosition = (a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 export function visibleColumns(board) {
@@ -129,7 +136,6 @@ export function visibleCards(board, columnId) {
         .sort(byPosition);
 }
 
-// a position between two neighbours (null = no neighbour on that side)
 export function positionBetween(before, after) {
     if (before == null && after == null) return 1;
     if (before == null) return after - 1;

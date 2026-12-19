@@ -6,8 +6,8 @@ function App() {
 
     useEffect(() => {
         const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-        const socket = new WebSocket(`${scheme}://${location.host}/ws`);
-        socket.onmessage = (e) => setStatus(`connected, server said: ${JSON.parse(e.data).type}`);
+        const socket = new WebSocket(`${scheme}://${location.host}/ws?board=1&user=ali`);
+        socket.onmessage = (e) => setStatus(`connected, server sent: ${JSON.parse(e.data).type}`);
         socket.onclose = () => setStatus('disconnected');
         return () => socket.close();
     }, []);

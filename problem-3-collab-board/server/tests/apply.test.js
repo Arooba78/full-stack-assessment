@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { apply, visibleCards, visibleColumns, positionBetween } from '../../shared/apply.js';
 
-// a tiny board: two columns, two cards in "todo"
 const start = () => ({
     seq: 0,
     columns: {
@@ -15,7 +14,6 @@ const start = () => ({
     },
 });
 
-// what the server does: apply ops in its order, skip (and report) rejected ones
 function run(board, ops) {
     const rejected = [];
     for (const op of ops) {
@@ -35,23 +33,21 @@ describe('fight 1: two people move the same card to different columns', () => {
 
         const { board } = run(start(), [ali, sara]);
         expect(board.cards.a.columnId).toBe('done');
-        expect(titles(board, 'doing')).toEqual([]);   // never in two places
+        expect(titles(board, 'doing')).toEqual([]);
         expect(titles(board, 'done')).toEqual(['A']);
 
-        // two other browsers replaying the same numbered ops get the identical board
         expect(run(start(), [ali, sara]).board).toEqual(board);
     });
 });
 
 describe('fight 2: two people add a card at the same spot', () => {
     it('both cards stay, in the same order everywhere', () => {
-        // both picked the gap between A (1) and B (2) => same position 1.5
         const pos = positionBetween(1, 2);
         const ali = { type: 'addCard', cardId: 'x-ali', columnId: 'todo', title: 'From Ali', position: pos };
         const sara = { type: 'addCard', cardId: 'x-sara', columnId: 'todo', title: 'From Sara', position: pos };
 
         const one = run(start(), [ali, sara]).board;
-        const two = run(start(), [sara, ali]).board;   // even if the order differed
+        const two = run(start(), [sara, ali]).board;
         expect(titles(one, 'todo')).toEqual(['A', 'From Ali', 'From Sara', 'B']);
         expect(titles(two, 'todo')).toEqual(titles(one, 'todo'));
     });
@@ -78,7 +74,7 @@ describe('fight 3: Ali deletes a card while Sara, offline, edits it', () => {
         const { board, rejected } = run(start(), [edit, del]);
         expect(titles(board, 'todo')).toEqual(['B']);
         expect(rejected).toEqual([]);
-        expect(board.cards.a.title).toBe('A (edited offline)');   // kept in the tombstone
+        expect(board.cards.a.title).toBe('A (edited offline)');
     });
 
     it('a move into a deleted column is rejected too', () => {
@@ -132,5 +128,21 @@ describe('other rules', () => {
         expect(positionBetween(null, 4)).toBe(3);
         expect(positionBetween(4, null)).toBe(5);
         expect(positionBetween(1, 2)).toBe(1.5);
+    });
+});
+
+describe('field values', () => {
+    const edit = (fields) => apply(start(), { type: 'updateCard', cardId: 'a', fields }).error ?? 'ok';
+
+    it('only sensible values are accepted', () => {
+        expect(edit({ dueDate: '2026-12-31' })).toBe('ok');
+        expect(edit({ dueDate: null })).toBe('ok');
+        expect(edit({ dueDate: '2026-02-31' })).toBe('due date must be a real date like 2026-12-31');
+        expect(edit({ dueDate: '2026-13-01' })).toBe('due date must be a real date like 2026-12-31');
+        expect(edit({ dueDate: 'banana' })).toBe('due date must be a real date like 2026-12-31');
+        expect(edit({ assignee: 42 })).toBe('assignee must be a name or empty');
+        expect(edit({ description: '# Notes\n- one' })).toBe('ok');
+        expect(apply(start(), { type: 'addCard', cardId: 'z', columnId: 'todo', title: 'Z', position: 1, dueDate: 'soon' }).error)
+            .toBe('due date must be a real date like 2026-12-31');
     });
 });
