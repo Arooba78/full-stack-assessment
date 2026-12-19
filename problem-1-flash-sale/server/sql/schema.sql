@@ -13,11 +13,34 @@ create table if not exists reservations (
     id serial primary key,
     user_id text not null,
     product_id int not null references products(id),
-    state text not null default 'HELD',
+    state text not null default 'HELD' check (state in ('HELD', 'PAYMENT_PENDING', 'CONFIRMED', 'RELEASED', 'EXPIRED', 'FAILED', 'REFUNDED')),
     expires_at timestamptz not null,
     quantity int not null check (quantity > 0),
     created_at timestamptz not null default now()
 );
+
+-- the expiry job looks up holds by expires_at
+create index if not exists reservations_expiring on reservations (expires_at) where state in ('HELD', 'PAYMENT_PENDING');
+
+-- every state change, never edited or deleted (trigger below)
+create table if not exists audit_log (
+    id serial primary key,
+    reservation_id int not null references reservations(id),
+    from_state text,
+    to_state text not null,
+    reason text not null,
+    created_at timestamptz not null default now()
+);
+
+create or replace function audit_log_append_only() returns trigger as $$
+begin
+    raise exception 'audit_log is append only';
+end;
+$$ language plpgsql;
+
+drop trigger if exists audit_log_no_changes on audit_log;
+create trigger audit_log_no_changes before update or delete on audit_log
+    for each row execute function audit_log_append_only();
 
 create table if not exists idempotency_keys (
     user_id text not null,
@@ -31,5 +54,5 @@ create table if not exists idempotency_keys (
 
 -- seed data
 insert into products (name, price, total, available)
-select 'Flash Runner', 12000, 100, 100
+select 'Limited Edition Hoodie', 12000, 100, 100
 where not exists (select 1 from products);

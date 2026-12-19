@@ -3,6 +3,8 @@ import fs from "fs";
 import {pool} from "./db.js";
 import {reserve} from "./reserve.js";
 import {idempotent} from "./idempotent.js";
+import {tx} from "./db.js";
+import {transition, startExpiryJob} from "./states.js";
 
 const app = express();
 app.use(express.json());
@@ -38,7 +40,27 @@ app.get("/api/reservations", async (req, res) => {
     res.json(rows);
 });
 
+// cancel my hold, the units go back into stock
+app.post("/api/reservations/:id/cancel", async (req, res) => {
+    const userId = req.get("X-user-id");
+    const reservation = await tx(async (client) => {
+        const {rows} = await client.query("select user_id from reservations where id = $1", [req.params.id]);
+        if (rows.length === 0 || rows[0].user_id !== userId) {
+            return null;
+        }
+        return transition(client, req.params.id, "RELEASED", "cancelled by user");
+    });
+    if (!reservation) {
+        return res.status(404).json({error: "Not found"});
+    }
+    res.json(reservation);
+});
+
 app.use((err, req, res, next) => {
+  // e.g. /api/products/abc: "abc" is not a valid id
+  if (err.code === "22P02") {
+    return res.status(404).json({ error: "Not found" });
+  }
   if (err.status) {
     return res.status(err.status).json({ error: err.message });
   }
@@ -49,4 +71,5 @@ app.use((err, req, res, next) => {
 // make the tables... then open the door
 const schema = fs.readFileSync(new URL("../sql/schema.sql", import.meta.url), "utf8");
 await pool.query(schema);
+startExpiryJob();
 app.listen(3001, () => console.log("server on 3001"));
