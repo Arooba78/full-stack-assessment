@@ -5,7 +5,7 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
     const key = `board:${boardId}:${userId}`;
     const saved = JSON.parse(storage.getItem(key) || 'null');
     const state = {
-        confirmed: saved?.confirmed ?? null,
+        confirmed: JSON.parse(storage.getItem(`${key}:board`) || 'null'),
         pending: saved?.pending ?? [],
         undo: saved?.undo ?? [],
         role: saved?.role ?? null,
@@ -19,6 +19,13 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
     };
     let socket = null;
     let retry = null;
+    let boardTimer = null;
+
+    function saveBoard() {
+        clearTimeout(boardTimer);
+        boardTimer = null;
+        storage.setItem(`${key}:board`, JSON.stringify(state.confirmed));
+    }
 
     function refresh() {
         let board = state.confirmed;
@@ -26,8 +33,9 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
             for (const op of state.pending) board = apply(board, op).board ?? board;
         }
         state.view = board;
-        const { confirmed, pending, undo, role, wantOnline } = state;
-        storage.setItem(key, JSON.stringify({ confirmed, pending, undo, role, wantOnline }));
+        const { pending, undo, role, wantOnline } = state;
+        storage.setItem(key, JSON.stringify({ pending, undo, role, wantOnline }));
+        boardTimer ??= setTimeout(saveBoard, 500);
         onChange(state);
     }
 
@@ -68,6 +76,7 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
             state.confirmed = m.board;
             state.role = m.role;
             state.online = true;
+            saveBoard();
             state.pending.forEach(send);
             socket.send(JSON.stringify({ type: 'look', cardId: state.looking }));
         } else if (m.type === 'applied') {
@@ -119,6 +128,11 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         return change(result.op, false);
     }
 
+    function dismiss(opId) {
+        state.rejected = state.rejected.filter((r) => r.op.id !== opId);
+        onChange(state);
+    }
+
     function look(cardId) {
         state.looking = cardId;
         if (state.online) socket.send(JSON.stringify({ type: 'look', cardId }));
@@ -128,11 +142,14 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         state.wantOnline = on;
         clearTimeout(retry);
         if (on) connect();
-        else disconnect();
+        else {
+            disconnect();
+            if (state.confirmed) saveBoard();
+        }
         refresh();
     }
 
     refresh();
     connect();
-    return { state, change, undo, setOnline, look };
+    return { state, change, undo, dismiss, setOnline, look };
 }
