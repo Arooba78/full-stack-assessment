@@ -5,7 +5,7 @@ import { loadBoard, roleOf } from './board.js';
 const rooms = new Map();
 
 function getRoom(boardId) {
-    if (!rooms.has(boardId)) rooms.set(boardId, { board: null, sockets: new Set(), queue: Promise.resolve() });
+    if (!rooms.has(boardId)) rooms.set(boardId, { board: null, sockets: new Map(), queue: Promise.resolve() });
     return rooms.get(boardId);
 }
 
@@ -21,6 +21,17 @@ export function forgetBoards() {
 
 const send = (socket, message) => socket.readyState === 1 && socket.send(JSON.stringify(message));
 
+function sendPresence(room) {
+    const users = [...room.sockets.values()];
+    for (const socket of room.sockets.keys()) send(socket, { type: 'presence', users });
+}
+
+export function tellRole(boardId, userId, role) {
+    const room = rooms.get(boardId);
+    if (!room) return;
+    for (const [socket, who] of room.sockets) if (who.userId === userId) send(socket, { type: 'role', role });
+}
+
 export function onConnection(socket, req) {
     const params = new URL(req.url, 'http://x').searchParams;
     const boardId = Number(params.get('board'));
@@ -35,12 +46,14 @@ export function onConnection(socket, req) {
             socket.close();
             return false;
         }
-        await inTurn(room, async () => {
+        return inTurn(room, async () => {
+            if (socket.readyState !== 1) return false;
             room.board ??= await loadBoard(boardId);
-            room.sockets.add(socket);
+            room.sockets.set(socket, { userId, cardId: null });
             send(socket, { type: 'snapshot', board: room.board, role });
+            sendPresence(room);
+            return true;
         });
-        return true;
     })();
 
     socket.on('message', async (data) => {
@@ -51,20 +64,31 @@ export function onConnection(socket, req) {
         } catch {
             return send(socket, { type: 'error', error: 'bad json' });
         }
+        if (message.type === 'look') {
+            const me = room.sockets.get(socket);
+            if (!me) return;
+            me.cardId = typeof message.cardId === 'string' ? message.cardId : null;
+            return sendPresence(room);
+        }
         if (message.type !== 'op') return;
         inTurn(room, () => handleOp(room, boardId, userId, socket, message.op)).catch((err) => {
             console.error(err);
-            send(socket, { type: 'rejected', opId: message.op?.id, error: 'could not save, try again' });
+            socket.close();
         });
     });
 
-    socket.on('close', () => room.sockets.delete(socket));
+    socket.on('close', () => {
+        room.sockets.delete(socket);
+        sendPresence(room);
+    });
 }
 
 const badId = (id) => typeof id !== 'string' || id === '' || id.length > 100;
 
 async function handleOp(room, boardId, userId, socket, op) {
     const reject = (error) => send(socket, { type: 'rejected', opId: op?.id, error });
+    // a closed browser resends everything still unconfirmed when it reconnects
+    if (socket.readyState !== 1) return;
 
     if (!op || typeof op !== 'object' || badId(op.id)) return reject('bad change');
     if (('cardId' in op && badId(op.cardId)) || ('columnId' in op && badId(op.columnId))) return reject('bad id');
@@ -86,7 +110,7 @@ async function handleOp(room, boardId, userId, socket, op) {
     if (!saved) return reject('that id is already used');
 
     room.board = board;
-    for (const other of room.sockets) send(other, { type: 'applied', seq, op, userId });
+    for (const other of room.sockets.keys()) send(other, { type: 'applied', seq, op, userId });
 }
 
 async function save(boardId, seq, userId, op, board) {

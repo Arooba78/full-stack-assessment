@@ -12,6 +12,8 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         wantOnline: saved?.wantOnline ?? true,
         rejected: [],
         error: null,
+        presence: [],
+        looking: null,
     };
     let socket = null;
     let retry = null;
@@ -65,6 +67,7 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
             state.role = m.role;
             state.online = true;
             state.pending.forEach(send);
+            socket.send(JSON.stringify({ type: 'look', cardId: state.looking }));
         } else if (m.type === 'applied') {
             const result = apply(state.confirmed, m.op);
             // a gap or a rule disagreement should never happen, but if it does: start over from a fresh snapshot
@@ -74,6 +77,10 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         } else if (m.type === 'rejected') {
             const op = take(m.opId);
             if (op) state.rejected.push({ op, error: m.error });
+        } else if (m.type === 'presence') {
+            state.presence = m.users;
+        } else if (m.type === 'role') {
+            state.role = m.role;
         } else if (m.type === 'duplicate') {
             take(m.opId);
         } else if (m.type === 'error') {
@@ -95,6 +102,11 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         return null;
     }
 
+    function look(cardId) {
+        state.looking = cardId;
+        if (state.online) socket.send(JSON.stringify({ type: 'look', cardId }));
+    }
+
     function setOnline(on) {
         state.wantOnline = on;
         clearTimeout(retry);
@@ -105,5 +117,5 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
 
     refresh();
     connect();
-    return { state, change, setOnline };
+    return { state, change, setOnline, look };
 }

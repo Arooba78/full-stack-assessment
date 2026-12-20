@@ -1,4 +1,4 @@
-import { it, expect, beforeAll, afterAll } from 'vitest';
+import { it, expect, beforeAll, afterAll, onTestFinished } from 'vitest';
 import { pool } from '../src/db.js';
 import { server } from '../src/server.js';
 import { loadBoard } from '../src/board.js';
@@ -83,6 +83,7 @@ async function until(check) {
 it(`${USERS.length} clients making ${OPS} random changes, some offline, all end up with the same board`, async () => {
     console.log(`simulation seed: ${seed}   (rerun with SEED=${seed} npm test)`);
     const clients = USERS.map((userId) => createClient({ url, boardId: 1, userId, storage: memoryStorage() }));
+    onTestFinished(() => clients.forEach((c) => c.setOnline(false)));
     await until(() => clients.every((c) => c.state.online));
 
     let wentOffline = 0;
@@ -110,6 +111,6 @@ it(`${USERS.length} clients making ${OPS} random changes, some offline, all end 
     expect(saved.seq + rejected, `every change was either applied or reported, seed ${seed}`).toBe(made);
     for (const client of clients) {
         expect(client.state.view, `client differs from the server, seed ${seed}`).toEqual(saved);
+        expect(client.state.presence).toHaveLength(USERS.length);
     }
-    clients.forEach((c) => c.setOnline(false));
 }, 120000);
