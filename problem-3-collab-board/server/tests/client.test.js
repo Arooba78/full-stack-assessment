@@ -116,3 +116,43 @@ describe('browser sync', () => {
         expect(ali.state.pending).toHaveLength(0);
     });
 });
+
+describe('undo in the browser', () => {
+    it('Ctrl+Z undoes my last changes in order, after others changed the board, and never their work', async () => {
+        const ali = browser('ali');
+        const sara = browser('sara');
+        await until(() => ali.state.online && sara.state.online, 'both online');
+
+        ali.change({ type: 'updateCard', cardId: 'b1-1', fields: { title: 'Ali 1' } });
+        ali.change({ type: 'moveCard', cardId: 'b1-2', columnId: 'b1-done', position: 0 });
+        await until(() => synced(ali) && sara.state.view.seq === 2, 'sara has both');
+        sara.change({ type: 'updateCard', cardId: 'b1-3', fields: { title: 'Sara edit' } });
+        await until(() => synced(sara) && ali.state.view.seq === 3, 'ali has sara edit');
+
+        expect(ali.undo()).toBeNull();
+        expect(ali.undo()).toBeNull();
+        expect(ali.undo()).toBe('nothing to undo');
+        await until(() => synced(ali) && sara.state.view.seq === 5, 'undos reached sara');
+
+        for (const c of [ali, sara]) {
+            expect(c.state.view.cards['b1-1'].title).toBe('Write launch email');
+            expect(c.state.view.cards['b1-2'].columnId).toBe('b1-todo');
+            expect(c.state.view.cards['b1-3'].title).toBe('Sara edit');
+        }
+    });
+
+    it('refuses to undo when someone else has written the same field since', async () => {
+        const ali = browser('ali');
+        const sara = browser('sara');
+        await until(() => ali.state.online && sara.state.online, 'both online');
+
+        ali.change({ type: 'updateCard', cardId: 'b1-1', fields: { assignee: 'ali' } });
+        await until(() => sara.state.view.seq === 1, 'sara has it');
+        sara.change({ type: 'updateCard', cardId: 'b1-1', fields: { assignee: 'sara' } });
+        await until(() => ali.state.view.seq === 2, 'ali has sara change');
+
+        expect(ali.undo()).toBe('could not undo: someone else changed it since');
+        expect(ali.state.view.cards['b1-1'].assignee).toBe('sara');
+    });
+});
+

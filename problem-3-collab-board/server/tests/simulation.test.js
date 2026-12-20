@@ -80,7 +80,7 @@ async function until(check) {
     return false;
 }
 
-it(`${USERS.length} clients making ${OPS} random changes, some offline, all end up with the same board`, async () => {
+it(`${USERS.length} clients making ${OPS} random changes and undos, some offline, all end up with the same board`, async () => {
     console.log(`simulation seed: ${seed}   (rerun with SEED=${seed} npm test)`);
     const clients = USERS.map((userId) => createClient({ url, boardId: 1, userId, storage: memoryStorage() }));
     onTestFinished(() => clients.forEach((c) => c.setOnline(false)));
@@ -93,7 +93,8 @@ it(`${USERS.length} clients making ${OPS} random changes, some offline, all end 
             if (client.state.wantOnline) wentOffline++;
             client.setOnline(!client.state.wantOnline);
         }
-        if (!client.change(randomChange(client.state.view))) made++;
+        const error = random() < 0.05 ? client.undo() : client.change(randomChange(client.state.view));
+        if (!error) made++;
         if (random() < 0.1) await sleep(Math.floor(random() * 8));
     }
 

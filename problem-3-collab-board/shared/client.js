@@ -1,4 +1,5 @@
 import { apply } from './apply.js';
+import { remember, undoOf } from './undo.js';
 
 export function createClient({ url, boardId, userId, storage, onChange = () => {} }) {
     const key = `board:${boardId}:${userId}`;
@@ -6,6 +7,7 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
     const state = {
         confirmed: saved?.confirmed ?? null,
         pending: saved?.pending ?? [],
+        undo: saved?.undo ?? [],
         role: saved?.role ?? null,
         view: null,
         online: false,
@@ -24,8 +26,8 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
             for (const op of state.pending) board = apply(board, op).board ?? board;
         }
         state.view = board;
-        const { confirmed, pending, role, wantOnline } = state;
-        storage.setItem(key, JSON.stringify({ confirmed, pending, role, wantOnline }));
+        const { confirmed, pending, undo, role, wantOnline } = state;
+        storage.setItem(key, JSON.stringify({ confirmed, pending, undo, role, wantOnline }));
         onChange(state);
     }
 
@@ -77,6 +79,7 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         } else if (m.type === 'rejected') {
             const op = take(m.opId);
             if (op) state.rejected.push({ op, error: m.error });
+            state.undo = state.undo.filter((u) => u.op.id !== m.opId);
         } else if (m.type === 'presence') {
             state.presence = m.users;
         } else if (m.type === 'role') {
@@ -91,15 +94,29 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
         refresh();
     }
 
-    function change(op) {
+    function change(op, undoable = true) {
         if (state.role === 'viewer') return 'viewers cannot edit';
         const full = { ...op, id: crypto.randomUUID() };
-        const error = state.view && apply(state.view, full).error;
+        const before = state.view;
+        const error = before && apply(before, full).error;
         if (error) return error;
         state.pending.push(full);
         refresh();
+        if (undoable && before) state.undo = [...state.undo, remember(before, state.view, full)].slice(-100);
         send(full);
         return null;
+    }
+
+    function undo() {
+        const last = state.undo.at(-1);
+        if (!last) return 'nothing to undo';
+        state.undo = state.undo.slice(0, -1);
+        const result = undoOf(state.view, last);
+        if (result.error) {
+            refresh();
+            return `could not undo: ${result.error}`;
+        }
+        return change(result.op, false);
     }
 
     function look(cardId) {
@@ -117,5 +134,5 @@ export function createClient({ url, boardId, userId, storage, onChange = () => {
 
     refresh();
     connect();
-    return { state, change, setOnline, look };
+    return { state, change, undo, setOnline, look };
 }

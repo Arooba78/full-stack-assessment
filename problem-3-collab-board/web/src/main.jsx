@@ -19,7 +19,19 @@ function App() {
             onChange: () => redraw((n) => n + 1),
         });
         setClient(c);
-        return () => c.setOnline(false);
+        const onKey = (e) => {
+            const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !typing) {
+                e.preventDefault();
+                const error = c.undo();
+                if (error) alert(error);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            c.setOnline(false);
+        };
     }, []);
 
     if (!client?.state.view) return <p>Loading…</p>;
